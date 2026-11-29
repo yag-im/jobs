@@ -1,7 +1,7 @@
 import logging
 
 from jobs.jobs.misc import catch_exceptions
-from jobs.services.jukeboxsvc import scale_cluster
+from jobs.services.yagsvc import scale_cluster
 
 log = logging.getLogger("jobs.job_scale_cluster")
 

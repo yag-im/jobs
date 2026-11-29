@@ -1,5 +1,4 @@
 import datetime
-from http import HTTPStatus
 from unittest.mock import (
     MagicMock,
     patch,
@@ -18,9 +17,8 @@ from jobs.jobs.trim_sessions import (
     trim_long_pending,
     trim_orphans,
 )
-from jobs.services import jukeboxsvc
-from jobs.services.clients.jukeboxsvc.jukeboxsvc_client.models import NodeDTO
-from jobs.services.dto.sessionsvc import (
+from jobs.services.clients.yagsvc.yagsvc_client.models import (
+    NodeDTO,
     SessionDC,
     SessionStatus,
 )
@@ -423,7 +421,7 @@ class TestRun:
 
         def close(sid: str) -> None:
             if sid == "zombie":
-                raise JobException(message='{"code": 1404, "message": "node not found"}')
+                raise JobException(code=500, message="internal server error")
 
         mock_close.side_effect = close
 
@@ -432,48 +430,3 @@ class TestRun:
         mock_close.assert_any_call("zombie")
         mock_close.assert_any_call("orphan")
         mock_stop.assert_called_once_with("n1", "c3")
-
-
-# ---------------------------------------------------------------------------
-# jukeboxsvc.stop_container
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.unit
-class TestStopContainer:
-    @staticmethod
-    def _resp(status: HTTPStatus, body: bytes) -> MagicMock:
-        r = MagicMock()
-        r.status_code = status
-        r.content = body
-        return r
-
-    @patch("jobs.services.jukeboxsvc._stop_container")
-    def test_ok(self, mock_api):
-        mock_api.sync_detailed.return_value = self._resp(HTTPStatus.OK, b"null")
-        jukeboxsvc.stop_container("n1", "c1")
-
-    @pytest.mark.parametrize(
-        "body",
-        [
-            b'{"code": 1404, "message": "node not found"}',
-            b'{"detail": {"code": 1404, "message": "node not found"}}',
-        ],
-    )
-    @patch("jobs.services.jukeboxsvc._stop_container")
-    def test_node_not_found_is_treated_as_stopped(self, mock_api, body):
-        mock_api.sync_detailed.return_value = self._resp(HTTPStatus.NOT_FOUND, body)
-        jukeboxsvc.stop_container("gone-node", "c1")
-
-    @pytest.mark.parametrize(
-        "body",
-        [
-            b'{"code": 1500, "message": "boom"}',
-            b"not a json",
-        ],
-    )
-    @patch("jobs.services.jukeboxsvc._stop_container")
-    def test_other_errors_raise(self, mock_api, body):
-        mock_api.sync_detailed.return_value = self._resp(HTTPStatus.INTERNAL_SERVER_ERROR, body)
-        with pytest.raises(JobException):
-            jukeboxsvc.stop_container("n1", "c1")

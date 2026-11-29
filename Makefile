@@ -43,7 +43,7 @@ clean: ## Remove all generated artifacts (except .venv and .env)
 	rm -rf .ruff_cache
 	rm -rf .pytest_cache
 	rm -rf dist
-	rm -rf jobs/services/clients/jukeboxsvc
+	rm -rf jobs/services/clients/yagsvc
 
 .PHONY: docker-run
 docker-run: ## Run dev docker image
@@ -70,13 +70,13 @@ gha-build: ## GitHub action: install all deps, lint, test and build app
 
 .PHONY: update-clients
 update-clients:
-	curl -sSf $(JUKEBOXSVC_URL)/openapi.json | python3 -m json.tool > jobs/services/clients/jukeboxsvc.json
+	curl -sSf $(APP_YAGSVC_URL)/openapi.json | python3 -m json.tool > jobs/services/clients/yagsvc.json
 	$(MAKE) generate-clients
 
 .PHONY: generate-clients
 generate-clients:
 	uv run --only-group codegen openapi-python-client generate --overwrite \
-		--path jobs/services/clients/jukeboxsvc.json \
-		--output-path jobs/services/clients/jukeboxsvc
+		--path jobs/services/clients/yagsvc.json \
+		--output-path jobs/services/clients/yagsvc
 	# so it isn't treated as a separate project
-	rm -f jobs/services/clients/jukeboxsvc/pyproject.toml
+	rm -f jobs/services/clients/yagsvc/pyproject.toml

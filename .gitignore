@@ -28,4 +28,4 @@ package.json
 secret.env
 
 # generated API clients
-jobs/services/clients/jukeboxsvc/
+jobs/services/clients/yagsvc/

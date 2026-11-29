@@ -2,22 +2,17 @@ import datetime
 import logging
 
 from jobs.jobs.misc import catch_exceptions
-from jobs.services.clients.jukeboxsvc.jukeboxsvc_client.models import (
+from jobs.services.clients.yagsvc.yagsvc_client.models import (
     ContainerDTO,
     NodeDTO,
-)
-from jobs.services.clients.jukeboxsvc.jukeboxsvc_client.types import Unset
-from jobs.services.dto.sessionsvc import (
     SessionDC,
     SessionStatus,
 )
-from jobs.services.jukeboxsvc import (
-    get_cluster_state,
-    stop_container,
-)
-from jobs.services.sessionsvc import (
+from jobs.services.yagsvc import (
     close_session,
+    get_cluster_state,
     get_sessions,
+    stop_container,
 )
 
 LONG_PAUSE_PERIOD = 600
@@ -68,12 +63,7 @@ def trim_long_paused(
     # stop containers that have been paused for too long, irrespective of session state
     for n in nodes:
         for c in n.containers:
-            if (
-                c.status == "paused"
-                and not isinstance(c.created, Unset)
-                and c.created is not None
-                and (now - c.created).total_seconds() > LONG_PAUSE_CONTAINER_PERIOD
-            ):
+            if c.status == "paused" and (now - c.created).total_seconds() > LONG_PAUSE_CONTAINER_PERIOD:
                 log.info("\tstopping long paused container: %s on node %s", c.id, n.id)
                 _stop_container_safe(n.id, c.id)
 
@@ -123,10 +113,7 @@ def trim_orphans(sessions: list[SessionDC], nodes: list[NodeDTO]) -> None:
     orphaned_containers: list[tuple[ContainerDTO, str]] = [
         v
         for k, v in containers_dct.items()
-        if k not in sess_dct
-        and not isinstance(v[0].created, Unset)
-        and v[0].created is not None
-        and (now - v[0].created).total_seconds() > ORPHANED_PERIOD
+        if k not in sess_dct and (now - v[0].created).total_seconds() > ORPHANED_PERIOD
     ]
     if orphaned_containers:
         log.info(f"\torphaned containers: {orphaned_containers}")
