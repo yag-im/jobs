@@ -60,10 +60,21 @@ def trim_long_paused(
             log.info("\tclosing long paused session: %s", s.id)
             _close_session_safe(s.id)
 
-    # stop containers that have been paused for too long, irrespective of session state
+    # stop containers paused for too long; a paused owner's `updated` is its pause time (docker keeps none)
+    owners: dict[str, SessionDC] = {s.container.id: s for s in sessions if s.container}
     for n in nodes:
         for c in n.containers:
-            if c.status == "paused" and (now - c.created).total_seconds() > LONG_PAUSE_CONTAINER_PERIOD:
+            if c.status != "paused":
+                continue
+            owner = owners.get(c.id)
+            if owner is None:
+                paused_since = c.created
+            elif owner.status == SessionStatus.PAUSED:
+                paused_since = owner.updated
+            else:
+                # e.g. resume has set the owner to pending and is unpausing the container
+                continue
+            if (now - paused_since).total_seconds() > LONG_PAUSE_CONTAINER_PERIOD:
                 log.info("\tstopping long paused container: %s on node %s", c.id, n.id)
                 _stop_container_safe(n.id, c.id)
 

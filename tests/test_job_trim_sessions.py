@@ -38,6 +38,7 @@ def _make_session(
     age_seconds: int = 0,
     app_release_uuid: str = "app-uuid-1",
     user_id: int = 1,
+    container_id: str | None = None,
 ) -> SessionDC:
     """Return a minimal SessionDC-like stub."""
     s = MagicMock(spec=SessionDC)
@@ -46,6 +47,11 @@ def _make_session(
     s.updated = _NOW - datetime.timedelta(seconds=age_seconds)
     s.app_release_uuid = app_release_uuid
     s.user_id = user_id
+    if container_id is None:
+        s.container = None
+    else:
+        s.container = MagicMock()
+        s.container.id = container_id
     return s
 
 
@@ -196,12 +202,62 @@ class TestTrimLongPausedContainers:
     def test_handles_sessions_and_containers_together(self, mock_dt, mock_stop, mock_close):
         mock_dt.datetime.now.return_value = _NOW
         mock_dt.timezone = datetime.timezone
-        session = _make_session(sid="s1", status=SessionStatus.PAUSED, age_seconds=LONG_PAUSE_PERIOD + 1)
+        session = _make_session(
+            sid="s1", status=SessionStatus.PAUSED, age_seconds=LONG_PAUSE_CONTAINER_PERIOD + 1, container_id="c1"
+        )
         container = _make_container(cid="c1", status="paused", age_seconds=LONG_PAUSE_CONTAINER_PERIOD + 1)
         node = _make_node(node_id="n1", containers=[container])
         trim_long_paused([session], nodes=[node])
         mock_close.assert_called_once_with("s1")
         mock_stop.assert_called_once_with("n1", "c1")
+
+    @patch("jobs.jobs.trim_sessions.close_session")
+    @patch("jobs.jobs.trim_sessions.stop_container")
+    @patch("jobs.jobs.trim_sessions.datetime")
+    def test_does_not_stop_old_container_recently_paused_by_owner(self, mock_dt, mock_stop, mock_close):
+        mock_dt.datetime.now.return_value = _NOW
+        mock_dt.timezone = datetime.timezone
+        session = _make_session(sid="s1", status=SessionStatus.PAUSED, age_seconds=5, container_id="c1")
+        container = _make_container(cid="c1", status="paused", age_seconds=20 * 60)
+        trim_long_paused([session], nodes=[_make_node(node_id="n1", containers=[container])])
+        mock_stop.assert_not_called()
+        mock_close.assert_not_called()
+
+    @patch("jobs.jobs.trim_sessions.close_session")
+    @patch("jobs.jobs.trim_sessions.stop_container")
+    @patch("jobs.jobs.trim_sessions.datetime")
+    def test_stops_new_container_whose_owner_paused_long_ago(self, mock_dt, mock_stop, mock_close):
+        mock_dt.datetime.now.return_value = _NOW
+        mock_dt.timezone = datetime.timezone
+        session = _make_session(
+            sid="s1", status=SessionStatus.PAUSED, age_seconds=LONG_PAUSE_CONTAINER_PERIOD + 1, container_id="c1"
+        )
+        container = _make_container(cid="c1", status="paused", age_seconds=0)
+        trim_long_paused([session], nodes=[_make_node(node_id="n1", containers=[container])])
+        mock_stop.assert_called_once_with("n1", "c1")
+
+    @patch("jobs.jobs.trim_sessions.close_session")
+    @patch("jobs.jobs.trim_sessions.stop_container")
+    @patch("jobs.jobs.trim_sessions.datetime")
+    def test_does_not_stop_container_being_resumed(self, mock_dt, mock_stop, mock_close):
+        mock_dt.datetime.now.return_value = _NOW
+        mock_dt.timezone = datetime.timezone
+        session = _make_session(sid="s1", status=SessionStatus.PENDING, age_seconds=0, container_id="c1")
+        container = _make_container(cid="c1", status="paused", age_seconds=LONG_PAUSE_CONTAINER_PERIOD + 1)
+        trim_long_paused([session], nodes=[_make_node(node_id="n1", containers=[container])])
+        mock_stop.assert_not_called()
+
+    @patch("jobs.jobs.trim_sessions.close_session")
+    @patch("jobs.jobs.trim_sessions.stop_container")
+    @patch("jobs.jobs.trim_sessions.datetime")
+    def test_stops_ownerless_container_hidden_by_same_key_session(self, mock_dt, mock_stop, mock_close):
+        mock_dt.datetime.now.return_value = _NOW
+        mock_dt.timezone = datetime.timezone
+        session = _make_session(sid="s1", status=SessionStatus.ACTIVE, age_seconds=0, container_id="c-new")
+        current = _make_container(cid="c-new", status="running", age_seconds=60)
+        leftover = _make_container(cid="c-old", status="paused", age_seconds=LONG_PAUSE_CONTAINER_PERIOD + 1)
+        trim_long_paused([session], nodes=[_make_node(node_id="n1", containers=[leftover, current])])
+        mock_stop.assert_called_once_with("n1", "c-old")
 
 
 # ---------------------------------------------------------------------------
@@ -407,14 +463,19 @@ class TestRun:
         zombie = _make_session(sid="zombie", app_release_uuid="app-1", user_id=1, age_seconds=ORPHANED_PERIOD + 1)
         orphan = _make_session(sid="orphan", app_release_uuid="app-2", user_id=2, age_seconds=ORPHANED_PERIOD + 1)
         paused = _make_session(
-            sid="paused", status=SessionStatus.PAUSED, app_release_uuid="app-3", user_id=3, age_seconds=0
+            sid="paused",
+            status=SessionStatus.PAUSED,
+            app_release_uuid="app-3",
+            user_id=3,
+            age_seconds=LONG_PAUSE_CONTAINER_PERIOD + 1,
+            container_id="c3",
         )
         paused_container = _make_container(
             cid="c3",
             status="paused",
             app_release_uuid="app-3",
             user_id="3",
-            age_seconds=LONG_PAUSE_CONTAINER_PERIOD + 1,
+            age_seconds=0,
         )
         mock_get_sessions.return_value.sessions = [zombie, orphan, paused]
         mock_get_cluster.return_value.nodes = [_make_node(node_id="n1", containers=[paused_container])]
@@ -429,4 +490,5 @@ class TestRun:
 
         mock_close.assert_any_call("zombie")
         mock_close.assert_any_call("orphan")
+        mock_close.assert_any_call("paused")
         mock_stop.assert_called_once_with("n1", "c3")

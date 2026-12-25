@@ -11,3 +11,5 @@ context: |
 references:
   - id: yag-specs
     remote: https://github.com/yag-im/specs.git
+githubCopilot:
+  cloudAgent: false

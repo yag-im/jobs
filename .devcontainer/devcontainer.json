@@ -19,6 +19,16 @@
     },
     "postCreateCommand": ".devcontainer/post-create.sh",
     "mounts": [
-        "source=${env:HOME}${env:USERPROFILE}/.ssh,target=/home/vscode/.ssh,type=bind"
+        {
+            "source": "${localEnv:HOME}${localEnv:USERPROFILE}/.ssh",
+            "target": "/home/vscode/.ssh",
+            "type": "bind"
+        },
+        // shared OpenSpec store
+        {
+            "source": "${localWorkspaceFolder}/../specs",
+            "target": "/workspaces/specs",
+            "type": "bind"
+        }
     ]
 }
